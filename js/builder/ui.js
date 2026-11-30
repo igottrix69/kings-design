@@ -90,6 +90,6 @@ export function bindPillRow(containerId, onChange) {
     if (!b) return;
     el.querySelectorAll('button').forEach(x => x.classList.remove('on'));
     b.classList.add('on');
-    onChange(b.dataset.face || b.dataset.light || b.dataset.value);
+    onChange(b.dataset.face || b.dataset.light || b.dataset.mode || b.dataset.value);
   });
 }

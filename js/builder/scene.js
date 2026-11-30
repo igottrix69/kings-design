@@ -91,6 +91,7 @@ export function createScene(canvas) {
     setLighting,
     setBackground(hex) { scene.background = new THREE.Color(hex); },
     setTurntable(v) { turntable = v; },
+    resize,
     resetView() {
       camera.position.set(0.9, 0.35, 5.6);
       controls.target.set(0, 0, 0);

@@ -9,15 +9,76 @@ import {
   buildGarmentGrid, toast, openModal, closeModal,
   renderLayersList, bindRange, bindPillRow,
 } from './ui.js';
+import { createShirtTemplate, renderMockup } from './mockup.js';
 
-const canvas = document.getElementById('scene');
-const sceneApi = createScene(canvas);
+const sceneCanvas = document.getElementById('scene');
+const mockupCanvas = document.getElementById('mockup');
+const sceneApi = createScene(sceneCanvas);
 
 let garment = null;
 let art = null;
 let activeFace = 'front';
 let currentKind = 'tshirt';
 let bodyColor = '#4a7c59';
+let viewMode = 'mockup';                       // 'mockup' | 'three'
+let shirtTemplate = createShirtTemplate({ width: 1200, height: 1400 });
+
+function sizeMockupCanvasToStage() {
+  const stage = document.getElementById('stage');
+  const rect = stage.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio, 2);
+  mockupCanvas.width  = Math.max(1, Math.round(rect.width  * dpr));
+  mockupCanvas.height = Math.max(1, Math.round(rect.height * dpr));
+  mockupCanvas.style.width  = rect.width + 'px';
+  mockupCanvas.style.height = rect.height + 'px';
+}
+
+function drawMockup() {
+  if (viewMode !== 'mockup' || !garment) return;
+  sizeMockupCanvasToStage();
+  renderMockup({
+    outCanvas: mockupCanvas,
+    template: shirtTemplate,
+    color: bodyColor,
+    faceCanvases: {
+      front: garment.faces.front.canvas,
+      back:  garment.faces.back.canvas,
+      left:  garment.faces.left.canvas,
+      right: garment.faces.right.canvas,
+    },
+    view: activeFace === 'back' ? 'back' : 'front',
+    background: '#0a1628',
+    showPrintZone: false,
+  });
+}
+
+// Coalesce mockup redraws
+let _mockupPending = false;
+function scheduleMockup() {
+  if (viewMode !== 'mockup') return;
+  if (_mockupPending) return;
+  _mockupPending = true;
+  requestAnimationFrame(() => {
+    _mockupPending = false;
+    drawMockup();
+  });
+}
+
+// Keep mockup fresh when the stage resizes
+new ResizeObserver(() => scheduleMockup()).observe(document.getElementById('stage'));
+
+function setViewMode(mode) {
+  viewMode = mode;
+  if (mode === 'mockup') {
+    sceneCanvas.style.display = 'none';
+    mockupCanvas.style.display = '';
+    scheduleMockup();
+  } else {
+    mockupCanvas.style.display = 'none';
+    sceneCanvas.style.display = '';
+    requestAnimationFrame(() => sceneApi.resize && sceneApi.resize());
+  }
+}
 
 function loadGarment(kind) {
   if (garment) sceneApi.garmentGroup.remove(garment.group);
@@ -25,11 +86,15 @@ function loadGarment(kind) {
   garment.setBodyColor(bodyColor);
   sceneApi.garmentGroup.add(garment.group);
   art = createArtworkStore(garment);
+  // Wrap markFaceDirty so any artwork change also redraws the mockup
+  const origDirty = garment.markFaceDirty;
+  garment.markFaceDirty = (face) => { origDirty(face); scheduleMockup(); };
   currentKind = kind;
   document.getElementById('chip-garment').textContent = garment.name;
   refreshLayers();
   refreshFaceChip();
   refreshDims();
+  scheduleMockup();
 }
 
 function setFace(face) {
@@ -47,6 +112,7 @@ function setFace(face) {
     art.select(null);
   }
   refreshSelectedPanel();
+  scheduleMockup();
 }
 
 function labelFor(face) {
@@ -138,16 +204,21 @@ gc.addEventListener('input', () => {
   bodyColor = gc.value;
   gcVal.textContent = bodyColor;
   garment.setBodyColor(bodyColor);
+  scheduleMockup();
 });
 document.getElementById('garment-preset').addEventListener('change', (e) => {
   bodyColor = e.target.value;
   gc.value = bodyColor; gcVal.textContent = bodyColor;
   garment.setBodyColor(bodyColor);
+  scheduleMockup();
 });
 
 // ------- Material -------
 bindRange('mat-rough', 'mat-rough-val', v => garment.setMaterial({ roughness: v }), v => (+v).toFixed(2));
 bindRange('mat-metal', 'mat-metal-val', v => garment.setMaterial({ metalness: v }), v => (+v).toFixed(2));
+
+// ------- View mode toggle (Mockup / 3D) -------
+bindPillRow('view-mode', (mode) => setViewMode(mode));
 
 // ------- Background -------
 document.getElementById('bg-color').addEventListener('input', (e) => sceneApi.setBackground(e.target.value));
