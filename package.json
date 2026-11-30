@@ -1,0 +1,11 @@
+{
+  "name": "kings-design",
+  "version": "0.1.0",
+  "description": "Kings Design — a 3D apparel designer that runs in your browser.",
+  "private": true,
+  "scripts": {
+    "dev": "npx --yes serve .",
+    "start": "npx --yes serve ."
+  },
+  "license": "MIT"
+}

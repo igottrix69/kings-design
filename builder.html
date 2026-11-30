@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Builder — Kings Design</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="stylesheet" href="./css/styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <a href="./index.html" aria-label="Kings Design home">
+        <img src="./assets/logo.svg" alt="">
+        <span class="name">Kings Design <em>Builder</em></span>
+      </a>
+    </div>
+    <nav>
+      <button id="btn-reset" class="ghost">Reset</button>
+      <button id="btn-render">Render PNG</button>
+      <button id="btn-print">Print file</button>
+      <button id="btn-spec">Spec sheet</button>
+      <button id="btn-turntable" class="primary">360° video</button>
+    </nav>
+  </header>
+
+  <div class="builder">
+    <!-- LEFT PANEL: Garment + Material -->
+    <aside class="panel left">
+      <div class="group">
+        <h4 style="margin-top:4px">Garment</h4>
+        <div class="garment-grid" id="garment-grid"></div>
+      </div>
+
+      <div class="group">
+        <h4>Face</h4>
+        <div class="pill-row" id="face-switch">
+          <button class="on" data-face="front">Front</button>
+          <button data-face="back">Back</button>
+          <button data-face="left">L. sleeve</button>
+          <button data-face="right">R. sleeve</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h4>Garment Color</h4>
+        <div class="row">
+          <label>Body</label>
+          <input type="color" id="garment-color" value="#1a1a1a">
+          <span class="val" id="garment-color-val">#1a1a1a</span>
+        </div>
+        <div class="row">
+          <label>Preset</label>
+          <select id="garment-preset">
+            <option value="#1a1a1a">Jet black</option>
+            <option value="#f5f5f5">Off-white</option>
+            <option value="#0a1628">Navy</option>
+            <option value="#6b1818">Deep red</option>
+            <option value="#1a3a1a">Forest</option>
+            <option value="#4a4a4a">Charcoal</option>
+            <option value="#d4a24a">Mustard</option>
+            <option value="#8a3a8a">Royal purple</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="group">
+        <h4>Fabric</h4>
+        <div class="row">
+          <label>Roughness</label>
+          <input type="range" id="mat-rough" min="0" max="1" step="0.01" value="0.72">
+          <span class="val" id="mat-rough-val">0.72</span>
+        </div>
+        <div class="row">
+          <label>Sheen</label>
+          <input type="range" id="mat-metal" min="0" max="0.6" step="0.01" value="0.05">
+          <span class="val" id="mat-metal-val">0.05</span>
+        </div>
+      </div>
+
+      <div class="group">
+        <h4>Lighting</h4>
+        <div class="pill-row" id="light-switch">
+          <button class="on" data-light="studio">Studio</button>
+          <button data-light="softbox">Softbox</button>
+          <button data-light="dramatic">Dramatic</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label>Backdrop</label>
+          <input type="color" id="bg-color" value="#050a14">
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: 3D stage -->
+    <section class="stage" id="stage">
+      <canvas class="scene" id="scene"></canvas>
+      <div class="overlay-tl">
+        <span class="chip" id="chip-garment">T-shirt</span>
+        <span class="chip" id="chip-face">Front</span>
+      </div>
+      <div class="overlay-tr">
+        <span class="chip" id="chip-dims">— × — mm</span>
+      </div>
+      <div class="overlay-bl">
+        <span class="chip">Drag to orbit · Scroll to zoom · Right-drag to pan</span>
+      </div>
+      <div class="overlay-br">
+        <button id="btn-center" class="ghost" style="background:rgba(0,0,0,0.6)">Reset view</button>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: Artwork -->
+    <aside class="panel right">
+      <div class="group">
+        <h4 style="margin-top:4px">Add artwork</h4>
+        <label class="uploader" id="uploader">
+          <strong>Drop or click to upload</strong>
+          PNG, JPG, or SVG · up to 10 MB
+          <small>Transparent PNG recommended</small>
+          <input type="file" id="file-input" accept="image/png,image/jpeg,image/svg+xml" hidden>
+        </label>
+        <div class="btn-row" style="margin-top:10px">
+          <button id="btn-text">+ Text</button>
+          <button id="btn-vectorize" title="Convert raster to high-contrast silhouette">Vectorize</button>
+        </div>
+        <p class="hint">Vectorize converts your artwork to a clean 1-bit silhouette (useful for DTF or screen print).</p>
+      </div>
+
+      <div class="group">
+        <h4>Layers on this face</h4>
+        <div class="layers" id="layers"></div>
+      </div>
+
+      <div class="group" id="layer-controls" style="display:none">
+        <h4>Selected layer</h4>
+        <div class="row">
+          <label>X</label>
+          <input type="range" id="art-x" min="-100" max="100" step="0.5" value="0">
+          <span class="val" id="art-x-val">0</span>
+        </div>
+        <div class="row">
+          <label>Y</label>
+          <input type="range" id="art-y" min="-100" max="100" step="0.5" value="0">
+          <span class="val" id="art-y-val">0</span>
+        </div>
+        <div class="row">
+          <label>Scale</label>
+          <input type="range" id="art-scale" min="5" max="150" step="0.5" value="40">
+          <span class="val" id="art-scale-val">40%</span>
+        </div>
+        <div class="row">
+          <label>Rotate</label>
+          <input type="range" id="art-rot" min="-180" max="180" step="1" value="0">
+          <span class="val" id="art-rot-val">0°</span>
+        </div>
+        <div class="row">
+          <label>Tint</label>
+          <input type="color" id="art-tint" value="#ffffff">
+          <span class="val"><label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-dim)"><input type="checkbox" id="art-tint-on"> on</label></span>
+        </div>
+        <div class="row">
+          <label>Halftone</label>
+          <input type="range" id="art-halftone" min="0" max="20" step="0.5" value="0">
+          <span class="val" id="art-halftone-val">off</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-duplicate">Duplicate</button>
+          <button id="btn-delete">Delete</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h4>Measurements</h4>
+        <div class="row">
+          <label>Unit</label>
+          <select id="unit">
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="in">in</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>Face W</label>
+          <input type="number" id="face-w" value="320" min="50" max="900">
+          <span class="val" id="face-w-unit">mm</span>
+        </div>
+        <div class="row">
+          <label>Face H</label>
+          <input type="number" id="face-h" value="420" min="50" max="900">
+          <span class="val" id="face-h-unit">mm</span>
+        </div>
+        <p class="hint">The printable area for the currently selected face. Used for print-file scaling.</p>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Modal for export output -->
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h3 id="modal-title">Export</h3>
+      <p id="modal-body">Your file is ready.</p>
+      <div id="modal-extra"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end" class="close">
+        <button id="modal-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Saved</div>
+
+  <script type="module" src="./js/builder/main.js"></script>
+</body>
+</html>
