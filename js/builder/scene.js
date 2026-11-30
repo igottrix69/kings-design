@@ -13,8 +13,8 @@ export function createScene(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#050a14');
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-  camera.position.set(0, 0.2, 6.2);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  camera.position.set(0.9, 0.35, 5.6);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -92,7 +92,7 @@ export function createScene(canvas) {
     setBackground(hex) { scene.background = new THREE.Color(hex); },
     setTurntable(v) { turntable = v; },
     resetView() {
-      camera.position.set(0, 0.2, 6.2);
+      camera.position.set(0.9, 0.35, 5.6);
       controls.target.set(0, 0, 0);
       garmentGroup.rotation.set(0, 0, 0);
       controls.update();

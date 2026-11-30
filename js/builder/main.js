@@ -97,32 +97,35 @@ function refreshSelectedPanel() {
 }
 
 // ------- Build garment grid -------
-buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, 'tshirt', (id) => {
-  // preserve layers across garment switch
-  const saved = art ? JSON.parse(JSON.stringify(art.state, (k, v) => k === 'image' ? undefined : v)) : null;
-  const savedImages = art ? Object.fromEntries(['front','back','left','right'].map(f => [f, art.state[f].map(l => l.image)])) : null;
-
-  loadGarment(id);
-  buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, id, (nid) => buildGarmentGridClick(nid));
-  // restore
-  if (saved) {
-    for (const f of ['front','back','left','right']) {
-      saved[f].forEach((l, i) => {
-        if (savedImages[f][i]) l.image = savedImages[f][i];
-        art.state[f].push(l);
-      });
-      art.repaint(f);
-    }
-    refreshLayers();
+function snapshotLayers() {
+  if (!art) return null;
+  const snap = {};
+  for (const f of ['front','back','left','right']) {
+    snap[f] = art.state[f].map(l => ({ ...l }));  // shallow copy keeps image refs
   }
-});
-function buildGarmentGridClick(id) {
+  return snap;
+}
+
+function pickGarment(id) {
+  const snap = snapshotLayers();
   loadGarment(id);
-  buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, id, buildGarmentGridClick);
+  if (snap) {
+    for (const f of ['front','back','left','right']) {
+      for (const l of snap[f]) {
+        const { id: _, ...rest } = l;
+        art.addLayer(f, rest);
+      }
+    }
+    art.select(null);
+    refreshLayers();
+    refreshSelectedPanel();
+  }
+  buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, id, pickGarment);
 }
 
 // Initial garment
 loadGarment('tshirt');
+buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, 'tshirt', pickGarment);
 
 // ------- Face / lighting switches -------
 bindPillRow('face-switch', (face) => setFace(face));
