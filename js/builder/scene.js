@@ -36,10 +36,10 @@ export function createScene(canvas) {
   // Light rigs
   const rigs = {
     studio: makeRig([
-      { type: 'dir', pos: [3, 4, 5], intensity: 1.0, shadow: true, color: '#ffffff' },
-      { type: 'dir', pos: [-4, 2, 2], intensity: 0.4, color: '#a8c6ff' },
-      { type: 'dir', pos: [0, -3, 2], intensity: 0.2, color: '#ffffff' },
-      { type: 'amb', intensity: 0.35, color: '#4a5a7a' },
+      { type: 'dir', pos: [-3.5, 4.5, 4], intensity: 1.2, shadow: true, color: '#ffffff' },  // key, upper-left
+      { type: 'dir', pos: [3, 1.5, 2], intensity: 0.3, color: '#a8c6ff' },                    // fill, right
+      { type: 'dir', pos: [0, 2, -3], intensity: 0.35, color: '#c0d0e8' },                    // rim, from behind
+      { type: 'hemi', skyColor: '#b0c8f0', groundColor: '#1a2240', intensity: 0.45 },
     ]),
     softbox: makeRig([
       { type: 'dir', pos: [2, 3, 4], intensity: 0.8, shadow: true, color: '#ffffff' },
@@ -115,6 +115,8 @@ function makeRig(specs) {
         l.shadow.camera.near = 0.1; l.shadow.camera.far = 20;
         l.shadow.bias = -0.0005;
       }
+    } else if (s.type === 'hemi') {
+      l = new THREE.HemisphereLight(s.skyColor || '#ffffff', s.groundColor || '#444444', s.intensity);
     } else {
       l = new THREE.AmbientLight(s.color || '#fff', s.intensity);
     }

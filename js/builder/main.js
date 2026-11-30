@@ -17,7 +17,7 @@ let garment = null;
 let art = null;
 let activeFace = 'front';
 let currentKind = 'tshirt';
-let bodyColor = '#1a1a1a';
+let bodyColor = '#4a7c59';
 
 function loadGarment(kind) {
   if (garment) sceneApi.garmentGroup.remove(garment.group);

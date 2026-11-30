@@ -59,6 +59,186 @@ function fabricNormal() {
   return FABRIC_NORMAL;
 }
 
+// --- Procedural baked shading painted into the atlas ---
+// Light is upper-left: right side + underarms + hem darker; chest + left shoulder brighter.
+
+function makeShirtMapper(w, h, dims) {
+  const minX = -dims.sleeveTipX - 0.05;
+  const maxX =  dims.sleeveTipX + 0.05;
+  const minY = dims.hemY - 0.08;
+  const maxY = dims.shoulderY + 0.18;
+  const sx = w / (maxX - minX);
+  const sy = h / (maxY - minY);
+  return {
+    px: (x) => (x - minX) * sx,
+    py: (y) => h - (y - minY) * sy,       // canvas Y is flipped
+    scale: Math.min(sx, sy),
+  };
+}
+
+function paintShirtShading(ctx, w, h, dims, { isBack = false } = {}) {
+  const m = makeShirtMapper(w, h, dims);
+
+  // 1. Big radial chest highlight (upper-left biased for front, centered for back)
+  {
+    const cx = isBack ? m.px(0) : m.px(-0.22);
+    const cy = m.py(dims.shoulderY - 0.5);
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, w * 0.42);
+    g.addColorStop(0, isBack ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.20)');
+    g.addColorStop(0.5, isBack ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.09)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 2. Horizontal vignette: right side much darker
+  {
+    const g = ctx.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, isBack ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.05)');
+    g.addColorStop(0.35, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.30)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 3. Hem shadow (bottom dark falloff)
+  {
+    const y0 = m.py(dims.hemY + 0.5);
+    const y1 = m.py(dims.hemY - 0.02);
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.30)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y0, w, y1 - y0);
+  }
+
+  // 4. Underarm pockets (both sides)
+  for (const side of [-1, 1]) {
+    const ax = m.px(side * (dims.waistX - 0.05));
+    const ay = m.py(dims.underarmY - 0.12);
+    const r = w * 0.13;
+    const g = ctx.createRadialGradient(ax, ay, 0, ax, ay, r);
+    g.addColorStop(0, side > 0 ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.40)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.18)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
+  }
+
+  // 5. Collar ring shadow
+  {
+    const cx = m.px(0);
+    const cy = m.py(dims.shoulderY - 0.02);
+    const rIn = w * 0.025, rOut = w * 0.09;
+    const g = ctx.createRadialGradient(cx, cy, rIn, cx, cy, rOut);
+    g.addColorStop(0, 'rgba(0,0,0,0.40)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - rOut, cy - rOut, rOut * 2, rOut * 2);
+  }
+
+  // 6. Sleeve cuff shading (both sides)
+  for (const side of [-1, 1]) {
+    const ex = m.px(side * dims.sleeveTipX);
+    const ey = m.py(dims.sleeveTipY + 0.05);
+    const by = m.py(dims.sleeveHemY - 0.05);
+    const r = w * 0.05;
+    const g = ctx.createRadialGradient(ex, (ey + by) / 2, 0, ex, (ey + by) / 2, r);
+    g.addColorStop(0, 'rgba(0,0,0,0.35)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(ex - r, Math.min(ey, by) - r, r * 2, Math.abs(by - ey) + r * 2);
+  }
+
+  // 7. Shoulder yoke subtle highlight (rim across top of shoulder)
+  {
+    const g = ctx.createLinearGradient(0, m.py(dims.shoulderY + 0.05), 0, m.py(dims.shoulderY - 0.25));
+    g.addColorStop(0, 'rgba(255,255,255,0.07)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, m.py(dims.shoulderY + 0.05), w, m.py(dims.shoulderY - 0.25) - m.py(dims.shoulderY + 0.05));
+  }
+}
+
+function paintWrinkles(ctx, w, h, dims, { isBack = false } = {}) {
+  const m = makeShirtMapper(w, h, dims);
+  const lw = Math.max(2, w * 0.0025);
+
+  // Diagonal armpit folds — curved from armpit toward chest center
+  ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+  ctx.lineWidth = lw;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const off = i * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(m.px(side * (dims.waistX - 0.05)), m.py(dims.underarmY - 0.08 - off));
+      ctx.quadraticCurveTo(
+        m.px(side * (dims.waistX * 0.45)), m.py(dims.underarmY - 0.25 - off),
+        m.px(side * 0.08), m.py(dims.underarmY - 0.50 - off)
+      );
+      ctx.stroke();
+    }
+  }
+
+  // Bottom hem gather lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.10)';
+  ctx.lineWidth = lw * 0.8;
+  for (let i = 0; i < 4; i++) {
+    const y = m.py(dims.hemY + 0.04 + i * 0.03);
+    ctx.beginPath();
+    ctx.moveTo(m.px(-dims.waistX + 0.1), y);
+    ctx.bezierCurveTo(
+      m.px(-dims.waistX * 0.4), y - 4 - i,
+      m.px(dims.waistX * 0.4), y - 4 - i,
+      m.px(dims.waistX - 0.1), y
+    );
+    ctx.stroke();
+  }
+
+  // A couple of soft vertical drape lines down the torso
+  ctx.strokeStyle = 'rgba(0,0,0,0.07)';
+  ctx.lineWidth = lw * 1.2;
+  for (const xOff of [-0.35, 0.3]) {
+    ctx.beginPath();
+    const yTop = m.py(dims.underarmY - 0.15);
+    const yBot = m.py(dims.hemY + 0.2);
+    ctx.moveTo(m.px(xOff), yTop);
+    ctx.quadraticCurveTo(m.px(xOff + 0.05), (yTop + yBot) / 2, m.px(xOff - 0.02), yBot);
+    ctx.stroke();
+  }
+
+  // Collar edge highlight (thin bright line below neckline)
+  if (!isBack) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = lw * 0.6;
+    const cx = m.px(0);
+    const cy = m.py(dims.shoulderY - 0.09);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w * 0.045, w * 0.018, 0, Math.PI * 0.05, Math.PI * 0.95);
+    ctx.stroke();
+  }
+}
+
+function paintGrain(ctx, w, h, strength = 0.06) {
+  const nSize = 128;
+  const n = document.createElement('canvas');
+  n.width = n.height = nSize;
+  const nctx = n.getContext('2d');
+  const id = nctx.createImageData(nSize, nSize);
+  for (let i = 0; i < id.data.length; i += 4) {
+    const v = Math.floor(80 + Math.random() * 176);
+    id.data[i] = v; id.data[i + 1] = v; id.data[i + 2] = v; id.data[i + 3] = 255;
+  }
+  nctx.putImageData(id, 0, 0);
+  const pat = ctx.createPattern(n, 'repeat');
+  ctx.save();
+  ctx.globalAlpha = strength;
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
 // ------------ Silhouette builders (smooth bezier curves) ------------
 
 function buildTeeSilhouette(opts) {
@@ -357,29 +537,55 @@ export function buildGarment(kind) {
   // Sleeve regions in atlas pixel space (front half)
   const sleeveRegions = computeSleeveRegions(dims, geomBB, atlasW, atlasH);
 
+  let currentBodyColor = '#1a1a1a';
+
+  function paintFaceBase(ctx, offsetX, halfW, h, isBack) {
+    // Base color fill
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, offsetX, 0);
+    ctx.fillStyle = currentBodyColor;
+    ctx.fillRect(0, 0, halfW, h);
+
+    // Light / shadow baked in (face-local pixel coords)
+    paintShirtShading(ctx, halfW, h, dims, { isBack });
+    paintGrain(ctx, halfW, h, 0.06);
+    paintWrinkles(ctx, halfW, h, dims, { isBack });
+    ctx.restore();
+  }
+
   function compositeAtlas() {
     const ctx = atlasCanvas.getContext('2d');
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, atlasW, atlasH);
-
-    // Front body
-    ctx.drawImage(frontCanvas, 0, 0, atlasW / 2, atlasH);
-
-    // Back body (mirrored horizontally so U:0.5..1 reversed maps correctly)
-    ctx.save();
-    ctx.translate(atlasW, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(backCanvas, 0, 0, atlasW / 2, atlasH);
     ctx.restore();
 
-    // Sleeve overlays (drawn on front half at the sleeve region rects)
+    const halfW = atlasW / 2;
+
+    // --- FRONT half (pixels 0..halfW) ---
+    paintFaceBase(ctx, 0, halfW, atlasH, false);
+    // Draw user front artwork
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(frontCanvas, 0, 0, halfW, atlasH);
+    ctx.restore();
+    // Sleeve print overlays on the front atlas at their region rects
     const lr = sleeveRegions.left;
     const rr = sleeveRegions.right;
-    if (lr.w > 0 && lr.h > 0) ctx.drawImage(leftCanvas,  lr.x, lr.y, lr.w, lr.h);
-    if (rr.w > 0 && rr.h > 0) ctx.drawImage(rightCanvas, rr.x, rr.y, rr.w, rr.h);
+    if (lr.w > 0 && lr.h > 0) {
+      ctx.drawImage(leftCanvas,  lr.x, lr.y, lr.w, lr.h);
+    }
+    if (rr.w > 0 && rr.h > 0) {
+      ctx.drawImage(rightCanvas, rr.x, rr.y, rr.w, rr.h);
+    }
 
+    // --- BACK half (pixels halfW..atlasW), unmirrored; UVs sample it mirrored ---
+    paintFaceBase(ctx, halfW, halfW, atlasH, true);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, halfW, 0);
+    ctx.drawImage(backCanvas, 0, 0, halfW, atlasH);
     ctx.restore();
+
     atlasTex.needsUpdate = true;
   }
 
@@ -388,13 +594,14 @@ export function buildGarment(kind) {
   const nrm = fabricNormal().clone();
   nrm.needsUpdate = true;
 
+  // Color is baked into the atlas — material.color stays white so it doesn't tint.
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: '#1a1a1a',
+    color: '#ffffff',
     map: atlasTex,
     normalMap: nrm,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.78,
-    metalness: 0.04,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.82,
+    metalness: 0.03,
     side: THREE.FrontSide,
   });
 
@@ -418,8 +625,8 @@ export function buildGarment(kind) {
     hoodGeom.center();
     dome(hoodGeom, 0.5);
     const hoodMat = new THREE.MeshStandardMaterial({
-      color: '#1a1a1a', normalMap: nrm, normalScale: new THREE.Vector2(0.35, 0.35),
-      roughness: 0.8, metalness: 0.04,
+      color: currentBodyColor, normalMap: nrm, normalScale: new THREE.Vector2(0.4, 0.4),
+      roughness: 0.82, metalness: 0.03,
     });
     const hood = new THREE.Mesh(hoodGeom, hoodMat);
     hood.position.set(0, geomBB.max.y - 0.1, -0.22);
@@ -446,7 +653,8 @@ export function buildGarment(kind) {
 
   // ---- Public API ----
   function setBodyColor(hex) {
-    bodyMat.color.set(hex);
+    currentBodyColor = hex;
+    compositeAtlas();
     if (group._hood) group._hood.material.color.set(hex);
   }
 
