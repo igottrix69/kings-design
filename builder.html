@@ -24,6 +24,9 @@
       </a>
     </div>
     <nav>
+      <button id="btn-undo" class="ghost" title="Undo (Ctrl+Z)">↩</button>
+      <button id="btn-redo" class="ghost" title="Redo (Ctrl+Y)">↪</button>
+      <button id="btn-save" class="ghost" title="Save project">Save</button>
       <button id="btn-reset" class="ghost">Reset</button>
       <button id="btn-render">Render PNG</button>
       <button id="btn-print">Print file</button>
@@ -38,6 +41,19 @@
       <div class="group">
         <h4 style="margin-top:4px">Garment</h4>
         <div class="garment-grid" id="garment-grid"></div>
+      </div>
+
+      <div class="group">
+        <h4>Size</h4>
+        <select id="size-select" style="width:100%">
+          <option value="XS">XS</option>
+          <option value="S">S</option>
+          <option value="M" selected>M</option>
+          <option value="L">L</option>
+          <option value="XL">XL</option>
+          <option value="2XL">2XL</option>
+          <option value="3XL">3XL</option>
+        </select>
       </div>
 
       <div class="group">
@@ -100,6 +116,16 @@
           <input type="color" id="bg-color" value="#050a14">
         </div>
       </div>
+
+      <div class="group">
+        <h4>Projects</h4>
+        <div class="btn-row" style="margin-bottom:8px">
+          <button id="btn-save-project" class="primary" style="flex:1">Save</button>
+          <button id="btn-new-project" style="flex:1">New</button>
+        </div>
+        <div id="project-list" class="layers"></div>
+        <p class="hint">Designs are saved in your browser — private, no account needed.</p>
+      </div>
     </aside>
 
     <!-- CENTER: stage (both mockup + 3D canvases, toggled by mode) -->
@@ -139,7 +165,38 @@
           <button id="btn-text">+ Text</button>
           <button id="btn-vectorize" title="Convert raster to high-contrast silhouette">Vectorize</button>
         </div>
-        <p class="hint">Vectorize converts your artwork to a clean 1-bit silhouette (useful for DTF or screen print).</p>
+        <div class="btn-row" style="margin-top:6px">
+          <button id="btn-remove-bg" title="Remove white background from selected image">Remove BG</button>
+        </div>
+        <p class="hint">Vectorize = 1-bit silhouette. Remove BG = strip white/light backgrounds.</p>
+
+        <!-- Inline text input (replaces prompt) -->
+        <div id="text-input-box" style="display:none; margin-top:10px">
+          <input type="text" id="text-input" placeholder="Type your text…" style="margin-bottom:6px">
+          <div class="row" style="margin-bottom:6px">
+            <label>Font</label>
+            <select id="text-font" style="flex:1">
+              <option value="Arial, Helvetica Neue, sans-serif">Arial</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value="'Courier New', monospace">Courier New</option>
+              <option value="Impact, sans-serif">Impact</option>
+              <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+              <option value="Verdana, sans-serif">Verdana</option>
+              <option value="'Times New Roman', serif">Times New Roman</option>
+              <option value="'Comic Sans MS', cursive">Comic Sans</option>
+            </select>
+          </div>
+          <div class="row" style="margin-bottom:6px">
+            <label>Color</label>
+            <input type="color" id="text-color" value="#ffffff">
+            <label style="min-width:auto">Bold</label>
+            <input type="checkbox" id="text-bold" checked>
+          </div>
+          <div class="btn-row">
+            <button id="text-add" class="primary" style="flex:2">Add text</button>
+            <button id="text-cancel">Cancel</button>
+          </div>
+        </div>
       </div>
 
       <div class="group">

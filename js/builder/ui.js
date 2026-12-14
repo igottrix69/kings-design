@@ -5,6 +5,9 @@ const ICONS = {
   longsleeve: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 10 L4 22 L8 26 L12 22 L12 32 L28 32 L28 22 L32 26 L36 22 L28 10 L24 10 Q20 14 16 10 Z"/></svg>`,
   polo: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 10 L6 14 L10 18 L12 15 L12 32 L28 32 L28 15 L30 18 L34 14 L30 10 L24 10 L20 14 L16 10 Z M18 10 L20 18 L22 10"/></svg>`,
   jersey: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 10 L6 14 L10 18 L12 15 L12 32 L28 32 L28 15 L30 18 L34 14 L30 10 L24 10 Q20 15 16 10 Z M18 20 L22 20 M18 24 L22 24"/></svg>`,
+  tanktop: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 8 L14 10 L14 32 L26 32 L26 10 L26 8 Q23 6 20 6 Q17 6 14 8 Z M14 10 Q12 9 12 12 M26 10 Q28 9 28 12"/></svg>`,
+  crewneck: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 10 L4 22 L8 26 L12 22 L12 32 L28 32 L28 22 L32 26 L36 22 L28 10 L24 10 Q20 13 16 10 Z"/><circle cx="20" cy="11" r="3"/></svg>`,
+  vneck: `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 10 L6 14 L10 18 L12 15 L12 32 L28 32 L28 15 L30 18 L34 14 L30 10 L24 10 L20 18 L16 10 Z"/></svg>`,
 };
 
 export function buildGarmentGrid(container, kinds, current, onPick) {

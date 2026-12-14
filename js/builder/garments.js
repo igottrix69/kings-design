@@ -360,6 +360,9 @@ const KIND_OPTS = {
   longsleeve: () => buildTeeSilhouette({ longSleeve: true, sleeveAngle: 0.28 }),
   polo:       () => buildTeeSilhouette({ neckShape: 'polo', neckDepth: 0.18, neckW: 0.15 }),
   jersey:     () => buildTeeSilhouette({ shoulderW: 1.1, waistX: 0.95, neckShape: 'v', neckW: 0.22, neckDepth: 0.17 }),
+  tanktop:    () => buildTeeSilhouette({ sleeveLen: 0, shoulderW: 0.72, neckW: 0.26, neckDepth: 0.20, waistX: 0.78 }),
+  crewneck:   () => buildTeeSilhouette({ shoulderW: 1.12, waistX: 1.0, hemY: -1.38, sleeveLen: 0.68, neckW: 0.19, neckDepth: 0.12, sideCurve: 0.02 }),
+  vneck:      () => buildTeeSilhouette({ neckShape: 'v', neckDepth: 0.22, neckW: 0.20 }),
 };
 
 export const GARMENT_KINDS = [
@@ -368,7 +371,33 @@ export const GARMENT_KINDS = [
   { id: 'longsleeve', name: 'Long sleeve' },
   { id: 'polo',       name: 'Polo' },
   { id: 'jersey',     name: 'Jersey' },
+  { id: 'tanktop',    name: 'Tank top' },
+  { id: 'crewneck',   name: 'Crewneck' },
+  { id: 'vneck',      name: 'V-neck tee' },
 ];
+
+// Size grading: print area multipliers per size
+export const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
+const SIZE_SCALE = { XS: 0.85, S: 0.92, M: 1.0, L: 1.08, XL: 1.15, '2XL': 1.22, '3XL': 1.30 };
+
+export function getScaledPrintAreas(kind, size) {
+  const base = {
+    front: { width_mm: 320, height_mm: 420 },
+    back:  { width_mm: 320, height_mm: 420 },
+    left:  { width_mm:  90, height_mm: 180 },
+    right: { width_mm:  90, height_mm: 180 },
+  };
+  if (kind === 'tanktop') {
+    base.left =  { width_mm: 20, height_mm: 40 };
+    base.right = { width_mm: 20, height_mm: 40 };
+  }
+  const s = SIZE_SCALE[size] || 1;
+  for (const f of Object.keys(base)) {
+    base[f].width_mm = Math.round(base[f].width_mm * s);
+    base[f].height_mm = Math.round(base[f].height_mm * s);
+  }
+  return base;
+}
 
 // Curves the body so front/back are gently domed outward (chest / shoulderblades).
 function dome(geom, depth) {

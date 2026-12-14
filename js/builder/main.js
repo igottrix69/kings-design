@@ -1,6 +1,6 @@
 import { createScene } from './scene.js';
-import { buildGarment, GARMENT_KINDS } from './garments.js';
-import { createArtworkStore, loadImage, vectorizeImage } from './artwork.js';
+import { buildGarment, GARMENT_KINDS, SIZES, getScaledPrintAreas } from './garments.js';
+import { createArtworkStore, loadImage, vectorizeImage, removeBackground } from './artwork.js';
 import {
   exportRenderPNG, exportPrintFilePNG, exportSpecSheetSVG,
   downloadDataUrl, downloadText, recordTurntable,
@@ -10,6 +10,10 @@ import {
   renderLayersList, bindRange, bindPillRow,
 } from './ui.js';
 import { createShirtTemplate, renderMockup } from './mockup.js';
+import {
+  saveProject, loadProject, listProjects, deleteProject,
+  serializeDesign, deserializeLayers,
+} from './projects.js';
 
 const sceneCanvas = document.getElementById('scene');
 const mockupCanvas = document.getElementById('mockup');
@@ -19,9 +23,98 @@ let garment = null;
 let art = null;
 let activeFace = 'front';
 let currentKind = 'tshirt';
+let currentSize = 'M';
 let bodyColor = '#4a7c59';
-let viewMode = 'mockup';                       // 'mockup' | 'three'
+let viewMode = 'mockup';
+let currentProjectId = null;
 let shirtTemplate = createShirtTemplate({ width: 1200, height: 1400 });
+
+// ------- Undo / Redo -------
+const undoStack = [];
+const redoStack = [];
+const MAX_UNDO = 40;
+
+function pushUndo() {
+  if (!art) return;
+  const snap = {};
+  for (const f of ['front','back','left','right']) {
+    snap[f] = art.state[f].map(l => ({ ...l }));
+  }
+  undoStack.push({ kind: currentKind, color: bodyColor, face: activeFace, size: currentSize, layers: snap });
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack.length = 0;
+}
+
+function restoreSnapshot(snap) {
+  if (snap.kind !== currentKind) {
+    loadGarment(snap.kind);
+    buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, snap.kind, pickGarment);
+  }
+  if (snap.color !== bodyColor) {
+    bodyColor = snap.color;
+    document.getElementById('garment-color').value = bodyColor;
+    document.getElementById('garment-color-val').textContent = bodyColor;
+    garment.setBodyColor(bodyColor);
+  }
+  if (snap.size !== currentSize) {
+    currentSize = snap.size;
+    document.getElementById('size-select').value = currentSize;
+    garment.printAreas = getScaledPrintAreas(currentKind, currentSize);
+  }
+  // Clear and restore layers
+  for (const f of ['front','back','left','right']) {
+    art.state[f] = [];
+  }
+  for (const f of ['front','back','left','right']) {
+    for (const l of (snap.layers[f] || [])) {
+      art.state[f].push({ ...l });
+    }
+  }
+  art.repaintAll();
+  activeFace = snap.face;
+  art.state.activeFace = activeFace;
+  refreshLayers();
+  refreshSelectedPanel();
+  refreshDims();
+  refreshFaceChip();
+  scheduleMockup();
+}
+
+function undo() {
+  if (!undoStack.length) { toast('Nothing to undo'); return; }
+  const snap = {};
+  for (const f of ['front','back','left','right']) {
+    snap[f] = art.state[f].map(l => ({ ...l }));
+  }
+  redoStack.push({ kind: currentKind, color: bodyColor, face: activeFace, size: currentSize, layers: snap });
+  restoreSnapshot(undoStack.pop());
+  toast('Undo');
+}
+
+function redo() {
+  if (!redoStack.length) { toast('Nothing to redo'); return; }
+  const snap = {};
+  for (const f of ['front','back','left','right']) {
+    snap[f] = art.state[f].map(l => ({ ...l }));
+  }
+  undoStack.push({ kind: currentKind, color: bodyColor, face: activeFace, size: currentSize, layers: snap });
+  restoreSnapshot(redoStack.pop());
+  toast('Redo');
+}
+
+document.getElementById('btn-undo').addEventListener('click', undo);
+document.getElementById('btn-redo').addEventListener('click', redo);
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    const sel = art && art.selected();
+    if (sel) { pushUndo(); art.removeLayer(activeFace, sel.layer.id); refreshLayers(); refreshSelectedPanel(); }
+  }
+});
+
+// ------- Mockup -------
 
 function sizeMockupCanvasToStage() {
   const stage = document.getElementById('stage');
@@ -52,7 +145,6 @@ function drawMockup() {
   });
 }
 
-// Coalesce mockup redraws
 let _mockupPending = false;
 function scheduleMockup() {
   if (viewMode !== 'mockup') return;
@@ -64,7 +156,6 @@ function scheduleMockup() {
   });
 }
 
-// Keep mockup fresh when the stage resizes
 new ResizeObserver(() => scheduleMockup()).observe(document.getElementById('stage'));
 
 function setViewMode(mode) {
@@ -84,9 +175,9 @@ function loadGarment(kind) {
   if (garment) sceneApi.garmentGroup.remove(garment.group);
   garment = buildGarment(kind);
   garment.setBodyColor(bodyColor);
+  garment.printAreas = getScaledPrintAreas(kind, currentSize);
   sceneApi.garmentGroup.add(garment.group);
   art = createArtworkStore(garment);
-  // Wrap markFaceDirty so any artwork change also redraws the mockup
   const origDirty = garment.markFaceDirty;
   garment.markFaceDirty = (face) => { origDirty(face); scheduleMockup(); };
   currentKind = kind;
@@ -104,7 +195,6 @@ function setFace(face) {
   refreshFaceChip();
   refreshLayers();
   refreshDims();
-  // Clear selection and hide controls if nothing selected on new face
   const layers = art.listFace(face);
   if (layers.length) {
     art.select(layers[layers.length - 1].id);
@@ -127,7 +217,7 @@ function refreshLayers() {
   const list = document.getElementById('layers');
   renderLayersList(list, activeFace, art.listFace(activeFace), art.state.selectedId, {
     onSelect: (id) => { art.select(id); refreshSelectedPanel(); refreshLayers(); },
-    onDelete: (id) => { art.removeLayer(activeFace, id); refreshSelectedPanel(); refreshLayers(); },
+    onDelete: (id) => { pushUndo(); art.removeLayer(activeFace, id); refreshSelectedPanel(); refreshLayers(); },
   });
 }
 
@@ -167,12 +257,13 @@ function snapshotLayers() {
   if (!art) return null;
   const snap = {};
   for (const f of ['front','back','left','right']) {
-    snap[f] = art.state[f].map(l => ({ ...l }));  // shallow copy keeps image refs
+    snap[f] = art.state[f].map(l => ({ ...l }));
   }
   return snap;
 }
 
 function pickGarment(id) {
+  pushUndo();
   const snap = snapshotLayers();
   loadGarment(id);
   if (snap) {
@@ -193,6 +284,14 @@ function pickGarment(id) {
 loadGarment('tshirt');
 buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, 'tshirt', pickGarment);
 
+// ------- Size selector -------
+document.getElementById('size-select').addEventListener('change', (e) => {
+  pushUndo();
+  currentSize = e.target.value;
+  garment.printAreas = getScaledPrintAreas(currentKind, currentSize);
+  refreshDims();
+});
+
 // ------- Face / lighting switches -------
 bindPillRow('face-switch', (face) => setFace(face));
 bindPillRow('light-switch', (name) => sceneApi.setLighting(name));
@@ -207,6 +306,7 @@ gc.addEventListener('input', () => {
   scheduleMockup();
 });
 document.getElementById('garment-preset').addEventListener('change', (e) => {
+  pushUndo();
   bodyColor = e.target.value;
   gc.value = bodyColor; gcVal.textContent = bodyColor;
   garment.setBodyColor(bodyColor);
@@ -259,8 +359,9 @@ uploader.addEventListener('drop', async (e) => {
 async function handleFile(f) {
   if (f.size > 10 * 1024 * 1024) { toast('File too large (10 MB max)'); return; }
   try {
+    pushUndo();
     const img = await loadImage(f);
-    const layer = art.addLayer(activeFace, {
+    art.addLayer(activeFace, {
       type: 'image',
       image: img,
       name: f.name,
@@ -275,40 +376,79 @@ async function handleFile(f) {
   }
 }
 
-// ------- Add text -------
+// ------- Add text (inline input, no prompt) -------
+const textInputBox = document.getElementById('text-input-box');
+const textInput = document.getElementById('text-input');
+
 document.getElementById('btn-text').addEventListener('click', () => {
-  const text = prompt('Text to add:', 'KINGS');
-  if (text == null || !text.trim()) return;
+  textInputBox.style.display = textInputBox.style.display === 'none' ? '' : 'none';
+  if (textInputBox.style.display !== 'none') {
+    textInput.value = 'KINGS';
+    textInput.focus();
+    textInput.select();
+  }
+});
+
+document.getElementById('text-cancel').addEventListener('click', () => {
+  textInputBox.style.display = 'none';
+});
+
+document.getElementById('text-add').addEventListener('click', () => {
+  const text = textInput.value.trim();
+  if (!text) { toast('Enter some text'); return; }
+  pushUndo();
+  const font = document.getElementById('text-font').value;
+  const color = document.getElementById('text-color').value;
+  const bold = document.getElementById('text-bold').checked;
   art.addLayer(activeFace, {
     type: 'text',
     text,
-    font: 'Arial, Helvetica Neue, sans-serif',
-    fontWeight: 800,
-    fontColor: '#ffffff',
+    font,
+    fontWeight: bold ? 800 : 400,
+    fontColor: color,
     x: 0, y: 0, scale: 40, rotation: 0, tint: '#ffffff', tintOn: false, halftone: 0,
   });
   refreshLayers();
   refreshSelectedPanel();
+  textInputBox.style.display = 'none';
+  toast('Added text');
+});
+
+textInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('text-add').click();
+  if (e.key === 'Escape') textInputBox.style.display = 'none';
 });
 
 // ------- Vectorize selected layer -------
 document.getElementById('btn-vectorize').addEventListener('click', async () => {
   const sel = art.selected();
   if (!sel || sel.layer.type !== 'image') { toast('Select an image layer first'); return; }
+  pushUndo();
   const v = await vectorizeImage(sel.layer.image, 128);
   art.updateLayer(sel.layer.id, { image: v });
   refreshLayers();
   toast('Vectorized');
 });
 
+// ------- Remove background -------
+document.getElementById('btn-remove-bg').addEventListener('click', async () => {
+  const sel = art.selected();
+  if (!sel || sel.layer.type !== 'image') { toast('Select an image layer first'); return; }
+  pushUndo();
+  const cleaned = await removeBackground(sel.layer.image, 40);
+  art.updateLayer(sel.layer.id, { image: cleaned });
+  refreshLayers();
+  toast('Background removed');
+});
+
 // ------- Selected layer controls -------
-bindRange('art-x', 'art-x-val', (v) => updateSel({ x: v }));
-bindRange('art-y', 'art-y-val', (v) => updateSel({ y: v }));
-bindRange('art-scale', 'art-scale-val', (v) => updateSel({ scale: v }), v => v + '%');
-bindRange('art-rot', 'art-rot-val', (v) => updateSel({ rotation: v }), v => v + '°');
+bindRange('art-x', 'art-x-val', (v) => { pushUndo(); updateSel({ x: v }); });
+bindRange('art-y', 'art-y-val', (v) => { pushUndo(); updateSel({ y: v }); });
+bindRange('art-scale', 'art-scale-val', (v) => { pushUndo(); updateSel({ scale: v }); }, v => v + '%');
+bindRange('art-rot', 'art-rot-val', (v) => { pushUndo(); updateSel({ rotation: v }); }, v => v + '°');
 document.getElementById('art-tint').addEventListener('input', (e) => updateSel({ tint: e.target.value }));
-document.getElementById('art-tint-on').addEventListener('change', (e) => updateSel({ tintOn: e.target.checked }));
-bindRange('art-halftone', 'art-halftone-val', (v) => updateSel({ halftone: v }), v => (+v > 0 ? v + ' px' : 'off'));
+document.getElementById('art-tint-on').addEventListener('change', (e) => { pushUndo(); updateSel({ tintOn: e.target.checked }); });
+bindRange('art-halftone', 'art-halftone-val', (v) => { pushUndo(); updateSel({ halftone: v }); }, v => (+v > 0 ? v + ' px' : 'off'));
 
 function updateSel(patch) {
   const sel = art.selected();
@@ -319,6 +459,7 @@ function updateSel(patch) {
 document.getElementById('btn-duplicate').addEventListener('click', () => {
   const sel = art.selected();
   if (!sel) return;
+  pushUndo();
   art.duplicateLayer(sel.layer.id);
   refreshLayers();
   refreshSelectedPanel();
@@ -326,6 +467,7 @@ document.getElementById('btn-duplicate').addEventListener('click', () => {
 document.getElementById('btn-delete').addEventListener('click', () => {
   const sel = art.selected();
   if (!sel) return;
+  pushUndo();
   art.removeLayer(activeFace, sel.layer.id);
   refreshLayers();
   refreshSelectedPanel();
@@ -334,6 +476,7 @@ document.getElementById('btn-delete').addEventListener('click', () => {
 // ------- Top bar -------
 document.getElementById('btn-reset').addEventListener('click', () => {
   if (!confirm('Clear all artwork on all faces?')) return;
+  pushUndo();
   art.reset();
   refreshLayers();
   refreshSelectedPanel();
@@ -397,11 +540,151 @@ document.getElementById('modal').addEventListener('click', (e) => {
   if (e.target.id === 'modal') closeModal();
 });
 
+// ------- Project save / load -------
+async function doSaveProject() {
+  const proj = serializeDesign({
+    garmentKind: currentKind,
+    bodyColor,
+    activeFace,
+    size: currentSize,
+    artState: art.state,
+  });
+  if (currentProjectId) proj.id = currentProjectId;
+  proj.name = currentKind.charAt(0).toUpperCase() + currentKind.slice(1) + ' — ' + stamp();
+  proj.updatedAt = Date.now();
+  try {
+    await saveProject(proj);
+    currentProjectId = proj.id;
+    toast('Project saved');
+    refreshProjectList();
+  } catch (err) {
+    console.error(err);
+    toast('Could not save');
+  }
+}
+
+async function doLoadProject(id) {
+  try {
+    const proj = await loadProject(id);
+    if (!proj) { toast('Project not found'); return; }
+    currentProjectId = proj.id;
+    currentKind = proj.garmentKind || 'tshirt';
+    currentSize = proj.size || 'M';
+    bodyColor = proj.bodyColor || '#4a7c59';
+
+    document.getElementById('garment-color').value = bodyColor;
+    document.getElementById('garment-color-val').textContent = bodyColor;
+    document.getElementById('size-select').value = currentSize;
+
+    loadGarment(currentKind);
+    buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, currentKind, pickGarment);
+
+    const restored = await deserializeLayers(proj.faces);
+    for (const f of ['front','back','left','right']) {
+      for (const l of (restored[f] || [])) {
+        const { id: _, ...rest } = l;
+        art.addLayer(f, rest);
+      }
+    }
+
+    activeFace = proj.activeFace || 'front';
+    art.state.activeFace = activeFace;
+    refreshLayers();
+    refreshSelectedPanel();
+    refreshDims();
+    refreshFaceChip();
+    scheduleMockup();
+    toast('Loaded: ' + (proj.name || 'Untitled'));
+  } catch (err) {
+    console.error(err);
+    toast('Could not load project');
+  }
+}
+
+async function refreshProjectList() {
+  const container = document.getElementById('project-list');
+  if (!container) return;
+  try {
+    const projects = await listProjects();
+    projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (!projects.length) {
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:12px;margin:0">No saved projects yet.</p>';
+      return;
+    }
+    container.innerHTML = '';
+    for (const p of projects.slice(0, 10)) {
+      const row = document.createElement('div');
+      row.className = 'layer' + (p.id === currentProjectId ? ' active' : '');
+      const date = new Date(p.updatedAt || p.createdAt).toLocaleDateString();
+      row.innerHTML = `
+        <div class="meta" style="flex:1;min-width:0">
+          <div class="name">${escapeHtml(p.name || 'Untitled')}</div>
+          <div class="face">${date} · ${p.garmentKind || 'tshirt'}</div>
+        </div>
+        <button class="del" data-pid="${p.id}" title="Delete">✕</button>
+      `;
+      row.addEventListener('click', (e) => {
+        if (e.target.dataset.pid) {
+          if (confirm('Delete this project?')) {
+            deleteProject(e.target.dataset.pid).then(() => {
+              if (currentProjectId === e.target.dataset.pid) currentProjectId = null;
+              refreshProjectList();
+              toast('Deleted');
+            });
+          }
+        } else {
+          doLoadProject(p.id);
+        }
+      });
+      container.appendChild(row);
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+document.getElementById('btn-save').addEventListener('click', doSaveProject);
+document.getElementById('btn-save-project').addEventListener('click', doSaveProject);
+document.getElementById('btn-new-project').addEventListener('click', () => {
+  if (!confirm('Start a new blank project?')) return;
+  currentProjectId = null;
+  loadGarment('tshirt');
+  buildGarmentGrid(document.getElementById('garment-grid'), GARMENT_KINDS, 'tshirt', pickGarment);
+  bodyColor = '#4a7c59';
+  document.getElementById('garment-color').value = bodyColor;
+  document.getElementById('garment-color-val').textContent = bodyColor;
+  currentSize = 'M';
+  document.getElementById('size-select').value = 'M';
+  activeFace = 'front';
+  refreshLayers();
+  refreshSelectedPanel();
+  refreshDims();
+  refreshFaceChip();
+  scheduleMockup();
+  undoStack.length = 0;
+  redoStack.length = 0;
+  toast('New project');
+  refreshProjectList();
+});
+
+// Auto-save reminder: save on Ctrl+S
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault();
+    doSaveProject();
+  }
+});
+
 function stamp() {
   const d = new Date();
   return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;
 }
 
-// Initial dims
+// Initial state
 refreshDims();
 refreshSelectedPanel();
+refreshProjectList();

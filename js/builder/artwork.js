@@ -208,6 +208,27 @@ function drawDot(imgData, cx, cy, r, R, G, B, A) {
   }
 }
 
+// Remove white / light backgrounds from an image
+export function removeBackground(img, tolerance = 40) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const r = d.data[i], g = d.data[i+1], b = d.data[i+2];
+    if (r > 255 - tolerance && g > 255 - tolerance && b > 255 - tolerance) {
+      d.data[i+3] = 0;
+    }
+  }
+  ctx.putImageData(d, 0, 0);
+  return new Promise(res => {
+    const out = new Image();
+    out.onload = () => res(out);
+    out.src = c.toDataURL('image/png');
+  });
+}
+
 // Convert a loaded Image to a high-contrast silhouette (used by "Vectorize")
 export function vectorizeImage(img, threshold = 128) {
   const c = document.createElement('canvas');
